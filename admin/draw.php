@@ -121,10 +121,12 @@ $batches = $stmt->fetchAll();
         /* Post-winner choice modal */
         .modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); display: none; justify-content: center; align-items: center; z-index: 400; padding: 20px; }
         .modal-overlay.open { display: flex; }
-        .winner-modal-box { background: #1A1A1A; border: 2px solid #FF6600; border-radius: 14px; max-width: 420px; width: 100%; padding: 28px; text-align: center; box-shadow: 0 0 40px rgba(255,102,0,0.35); }
+        .winner-modal-box { background: #1A1A1A; border: 2px solid #FF6600; border-radius: 14px; max-width: 480px; width: 100%; padding: 28px; text-align: center; box-shadow: 0 0 40px rgba(255,102,0,0.35); box-sizing: border-box; }
         .winner-modal-box .emoji { font-size: 40px; margin-bottom: 6px; }
         .winner-modal-box h2 { color: #FF9900; font-size: 20px; margin-bottom: 4px; }
         .winner-modal-box .winner-meta { color: #AAA; font-size: 13px; margin-bottom: 22px; line-height: 1.6; }
+        .winner-modal-box .dealer-badge { display: inline-block; background: rgba(255,153,0,0.15); border: 1px solid #FF9900; color: #FF9900; font-size: 11px; font-weight: 700; letter-spacing: 1.5px; padding: 3px 10px; border-radius: 20px; margin: 6px 0 10px; }
+        .winner-modal-box .dealer-name { font-size: 2.2rem; font-weight: 800; color: #FFFFFF; line-height: 1.15; text-shadow: 0 0 16px rgba(255,153,0,0.85), 0 0 3px rgba(255,255,255,0.5); word-break: break-word; overflow-wrap: anywhere; }
         .winner-modal-box .winner-meta div { display: block; }
         .winner-choice-actions { display: flex; flex-direction: column; gap: 10px; }
         .winner-choice-actions button { padding: 14px; border-radius: 8px; font-size: 13.5px; font-weight: 700; cursor: pointer; border: none; }
