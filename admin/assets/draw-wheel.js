@@ -497,12 +497,12 @@
         const line1El = document.getElementById('winner-modal-line1');
         const line2El = document.getElementById('winner-modal-line2');
         if (nameEl) nameEl.innerText = winner.name;
-        if (line1El) line1El.innerText = `${winner.town} City from ${winner.district} District`;
+        if (line1El) line1El.innerText = [winner.town, winner.district].filter(Boolean).join(', ');
         if (line2El) {
             line2El.innerHTML = '';
             const badge = document.createElement('div');
             badge.className = 'dealer-badge';
-            badge.innerText = 'STORE / DEALER';
+            badge.innerText = 'Nominated Dealer / Store';
             const name = document.createElement('div');
             name.className = 'dealer-name';
             name.innerText = winner.dealer;
