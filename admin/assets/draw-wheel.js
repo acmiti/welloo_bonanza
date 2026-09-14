@@ -497,7 +497,11 @@
         const line1El = document.getElementById('winner-modal-line1');
         const line2El = document.getElementById('winner-modal-line2');
         if (nameEl) nameEl.innerText = winner.name;
-        if (line1El) line1El.innerText = [winner.town, winner.district].filter(Boolean).join(', ');
+        if (line1El) {
+            line1El.innerText = winner.town && winner.district
+                ? `From ${winner.town}, ${winner.district} District`
+                : [winner.town, winner.district].filter(Boolean).join(', ');
+        }
         if (line2El) {
             line2El.innerHTML = '';
             const badge = document.createElement('div');
