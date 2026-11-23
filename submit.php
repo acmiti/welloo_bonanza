@@ -129,6 +129,26 @@ if (empty($name) || empty($phone) || empty($district) || empty($town) || empty($
     );
 }
 
+require_once __DIR__ . '/includes/winner_check.php';
+
+if (is_existing_winner($pdo, $phone)) {
+    $m        = winner_block_messages($language);
+    $scheme   = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+    $siteUrl  = $scheme . '://' . ($_SERVER['HTTP_HOST'] ?? '') . rtrim(dirname($_SERVER['SCRIPT_NAME']), '/\\') . '/index.html?lang=' . strtolower($language);
+    $shareUrl = 'https://api.whatsapp.com/send/?text=' . rawurlencode($m['share_text'] . ' ' . $siteUrl);
+    $shareAttr = htmlspecialchars($shareUrl, ENT_QUOTES, 'UTF-8');
+    $backAttr  = htmlspecialchars('index.html?lang=' . strtolower($language), ENT_QUOTES, 'UTF-8');
+
+    render_page(
+        $m['title'],
+        '<h1>' . htmlspecialchars($m['title'], ENT_QUOTES, 'UTF-8') . '</h1>'
+        . '<p>' . htmlspecialchars($m['body'], ENT_QUOTES, 'UTF-8') . '</p>'
+        . '<p>' . htmlspecialchars($m['share'], ENT_QUOTES, 'UTF-8') . '</p>'
+        . '<a class="btn" href="' . $shareAttr . '">' . htmlspecialchars($m['share_btn'], ENT_QUOTES, 'UTF-8') . '</a>'
+        . '<p style="margin-top:16px;margin-bottom:0;"><a class="btn secondary" href="' . $backAttr . '">' . htmlspecialchars($m['back_btn'], ENT_QUOTES, 'UTF-8') . '</a></p>'
+    );
+}
+
 /**
  * Returns the draw batch this entry should be filed under.
  * Rolls over to the next draft batch — or creates a fresh weekly batch —

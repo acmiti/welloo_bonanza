@@ -33,8 +33,21 @@ if (!preg_match('/^(07[0-2,4-8]\d{7}|7[0-2,4-8]\d{7})$/', $phone_number)) {
     exit;
 }
 
+require_once __DIR__ . '/../includes/winner_check.php';
+
 try {
-    $stmt = $pdo->prepare("INSERT INTO bonanza_entries 
+    if (is_existing_winner($pdo, $phone_number)) {
+        $m = winner_block_messages($language);
+        http_response_code(409);
+        echo json_encode([
+            'status'  => 'error',
+            'code'    => 'already_winner',
+            'message' => $m['title'] . ' ' . $m['body'] . ' ' . $m['share'],
+        ]);
+        exit;
+    }
+
+    $stmt = $pdo->prepare("INSERT INTO bonanza_entries
         (name, phone, district, town, dealer, language) 
         VALUES (:name, :phone, :district, :town, :dealer, :lang)");
     
