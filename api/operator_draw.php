@@ -53,14 +53,14 @@ try {
         }
 
         if ($draw) {
-            $eligible = wd_eligible_entries($pdo, wd_parse_ids($draw['batch_ids']), json_decode($draw['dealers'], true) ?: []);
+            $eligible = wd_eligible_entries($pdo, wd_parse_ids($draw['batch_ids']), json_decode($draw['dealers'], true) ?: [], $draw['scheduled_at']);
             respond(200, [
                 'status'       => 'success',
                 'state'        => empty($eligible) ? 'empty' : 'ready',
                 'draw_id'      => (int) $draw['id'],
                 'title'        => $draw['title'],
                 'dealer_label' => $draw['dealer_label'],
-                'pool_entries' => count($eligible),
+                'cutoff'       => $draw['scheduled_at'],
                 'pool'         => wd_display_pool($eligible),
             ]);
         }
@@ -109,7 +109,7 @@ try {
         respond(403, ['status' => 'error', 'message' => 'The draw has not started yet.']);
     }
 
-    $eligible = wd_eligible_entries($pdo, wd_parse_ids($draw['batch_ids']), json_decode($draw['dealers'], true) ?: []);
+    $eligible = wd_eligible_entries($pdo, wd_parse_ids($draw['batch_ids']), json_decode($draw['dealers'], true) ?: [], $draw['scheduled_at']);
     if (empty($eligible)) {
         $pdo->rollBack();
         respond(404, ['status' => 'error', 'message' => 'No eligible entries remain for this draw. Please contact the admin.']);

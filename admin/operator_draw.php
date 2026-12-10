@@ -34,7 +34,7 @@ check_access(['draw_manager']);
         .cd-lbl { color: #888; font-size: 10px; text-transform: uppercase; letter-spacing: 0.4px; margin-top: 2px; }
 
         .wheel-stage { position: relative; width: 420px; max-width: 100%; aspect-ratio: 1 / 1; margin: 0 auto 22px; }
-        #wheel-canvas { display: block; width: 100%; height: 100%; border-radius: 50%; box-shadow: 0 0 0 6px #1A1A1A, 0 0 0 8px #FF6600, 0 10px 40px rgba(0,0,0,0.6); }
+        #ball-canvas { display: block; width: 100%; height: 100%; border-radius: 50%; box-shadow: 0 0 0 6px #1A1A1A, 0 0 0 8px #FF6600, 0 10px 40px rgba(0,0,0,0.6); }
         .btn-wheel { background: linear-gradient(180deg, #FF6600 0%, #D64F00 100%); color: #000; border: none; font-weight: bold; font-size: 18px; padding: 18px 34px; border-radius: 8px; text-transform: uppercase; cursor: pointer; box-shadow: 0 4px 20px rgba(255,102,0,0.4); }
         .btn-wheel:disabled { opacity: 0.4; cursor: not-allowed; }
         .one-chance { color: #FF9900; font-size: 12px; font-weight: 700; margin-top: 12px; }
@@ -103,8 +103,8 @@ check_access(['draw_manager']);
     </div>
 
     <div class="card" id="view-ready" style="display:none;">
-        <div class="wheel-stage"><canvas id="wheel-canvas" width="420" height="420"></canvas></div>
-        <button class="btn-wheel" id="spin-btn" disabled>🎡 SPIN NOW</button>
+        <div class="wheel-stage"><canvas id="ball-canvas" width="420" height="420"></canvas></div>
+        <button class="btn-wheel" id="spin-btn" disabled>🎰 START DRAW</button>
         <div class="one-chance">One spin only — the result is final.</div>
     </div>
 
@@ -112,7 +112,6 @@ check_access(['draw_manager']);
         <h2>🎉 Draw completed</h2>
         <p id="done-winner" style="font-size:18px; color:#FFF; font-weight:800; margin:10px 0 4px;"></p>
         <p id="done-loc"></p>
-        <p style="margin-top:12px;">This draw has been recorded. If a correction is needed, only the admin can re-open it.</p>
     </div>
 </div>
 
@@ -131,10 +130,7 @@ check_access(['draw_manager']);
 <div id="confetti-layer"></div>
 <div id="toast"></div>
 
-<script>
-    window.DrawWheelConfig = { hideHub: true };
-</script>
-<script src="/admin/assets/draw-wheel.js"></script>
+<script src="/admin/assets/draw-balls.js"></script>
 <script>
     const API = '/api/operator_draw.php';
     const VIEWS = ['loading', 'none', 'empty', 'waiting', 'ready', 'completed'];
@@ -167,6 +163,15 @@ check_access(['draw_manager']);
     }
 
     function pad(n) { return String(n).padStart(2, '0'); }
+
+    // "2026-12-10 16:00:00" -> "Dec 10, 2026, 4:00 PM" (the server value is already Sri Lanka time).
+    function formatWhen(s) {
+        const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(String(s || ''));
+        if (!m) return '';
+        const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        const h = parseInt(m[4], 10);
+        return months[parseInt(m[2], 10) - 1] + ' ' + parseInt(m[3], 10) + ', ' + m[1] + ', ' + ((h % 12) || 12) + ':' + m[5] + ' ' + (h >= 12 ? 'PM' : 'AM');
+    }
 
     function startCountdown(seconds) {
         clearInterval(countdownTimer);
@@ -210,11 +215,11 @@ check_access(['draw_manager']);
             startCountdown(d.seconds_until);
         } else if (d.state === 'ready') {
             clearInterval(countdownTimer);
-            setInfo(d, d.pool_entries + ' eligible ' + (d.pool_entries === 1 ? 'entry' : 'entries'));
+            setInfo(d, 'Entries submitted until ' + formatWhen(d.cutoff) + ' loaded');
             showView('ready');
             if (wheelLoadedFor !== d.draw_id) {
                 wheelLoadedFor = d.draw_id;
-                DrawWheel.loadPool([], {});
+                DrawBalls.load(d.pool);
             }
         } else if (d.state === 'completed') {
             clearInterval(countdownTimer);
@@ -231,35 +236,46 @@ check_access(['draw_manager']);
         }
     }
 
-    window.DrawWheelConfig.poolLoader = async function () {
-        return { status: 'success', pool: current.pool };
-    };
+    function showWinnerModal(w) {
+        document.getElementById('winner-modal-name').innerText = w.name;
+        document.getElementById('winner-modal-line1').innerText = 'From ' + w.town + ', ' + w.district + ' District';
+        const line2 = document.getElementById('winner-modal-line2');
+        line2.innerHTML = '';
+        const badge = document.createElement('div');
+        badge.className = 'dealer-badge';
+        badge.innerText = 'Nominated Dealer / Store';
+        const name = document.createElement('div');
+        name.className = 'dealer-name';
+        name.innerText = w.dealer;
+        line2.appendChild(badge);
+        line2.appendChild(name);
+        document.getElementById('winnerModal').classList.add('open');
+    }
 
-    window.DrawWheelConfig.spinRequest = async function () {
+    DrawBalls.init({
+        canvasId: 'ball-canvas',
+        onReady: function () { document.getElementById('spin-btn').disabled = false; },
+        onSpinStart: function () { document.getElementById('spin-btn').disabled = true; },
+        onRejected: function (message) {
+            showError(message);
+            setTimeout(refresh, 2500);
+        },
+        onComplete: showWinnerModal
+    });
+
+    async function requestSpin() {
         const res = await fetch(API, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
             body: JSON.stringify({ action: 'spin', draw_id: current.draw_id })
         });
         return res.json();
-    };
-
-    window.DrawWheelConfig.onSpinRejected = function (message) {
-        showError(message);
-        setTimeout(refresh, 2500);
-    };
-
-    DrawWheel.onPoolLoaded = function (pool) { document.getElementById('spin-btn').disabled = pool.length === 0; };
-    DrawWheel.onError = function (m) { showError(m); };
-    DrawWheel.onSpinStart = function () { document.getElementById('spin-btn').disabled = true; };
-    DrawWheel.onSpinSettled = function () {};
-    DrawWheel.onWinnerResolved = function () {};
-    DrawWheel.onWinnerAnnounced = function () {};
+    }
 
     document.getElementById('spin-btn').addEventListener('click', function () {
-        if (!confirm('You only get ONE spin and the result is final. Start the draw now?')) return;
+        if (!confirm('You only get ONE draw and the result is final. Start the draw now?')) return;
         showError('');
-        DrawWheel.spinWheel();
+        DrawBalls.spin(requestSpin);
     });
 
     document.getElementById('btn-done').addEventListener('click', function () {

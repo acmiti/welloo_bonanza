@@ -108,8 +108,9 @@ $batches = $pdo->query(
                 <label class="lbl" for="wd-label">Dealer name shown on the draw screen</label>
                 <input type="text" id="wd-label" placeholder="Filled from your first ticked dealer">
             </div>
-            <div style="display:flex; align-items:flex-end;">
-                <button class="btn" id="btn-create" onclick="createDraw()">Create Draw</button>
+            <div style="display:flex; align-items:flex-end; gap:8px;">
+                <button class="btn" id="btn-create" onclick="saveDraw()">Create Draw</button>
+                <button class="btn secondary" id="btn-cancel-edit" style="display:none;" onclick="cancelEdit()">Cancel edit</button>
             </div>
         </div>
     </div>
@@ -166,24 +167,65 @@ $batches = $pdo->query(
     }
     document.getElementById('wd-label').addEventListener('input', function () { this.dataset.edited = '1'; });
 
-    async function createDraw() {
+    let editingId = null;
+    let drawsCache = [];
+
+    function resetForm() {
+        editingId = null;
+        document.getElementById('wd-title').value = '';
+        document.getElementById('wd-when').value = '';
+        const label = document.getElementById('wd-label');
+        label.value = '';
+        delete label.dataset.edited;
+        document.querySelectorAll('.wd-batch').forEach(c => { c.checked = false; });
+        document.getElementById('dealer-list').innerHTML = '<div class="hint" style="padding:8px 0;">Select batches first.</div>';
+        document.getElementById('btn-create').innerText = 'Create Draw';
+        document.getElementById('btn-cancel-edit').style.display = 'none';
+    }
+
+    function cancelEdit() { resetForm(); }
+
+    async function startEdit(id) {
+        const d = drawsCache.find(x => x.id == id);
+        if (!d) return;
+        resetForm();
+        editingId = d.id;
+        document.getElementById('wd-title').value = d.title;
+        document.getElementById('wd-when').value = String(d.scheduled_at).replace(' ', 'T').slice(0, 16);
+        const batchIds = String(d.batch_ids).split(',').map(s => s.trim());
+        document.querySelectorAll('.wd-batch').forEach(c => { c.checked = batchIds.includes(c.value); });
+        await loadDealers();
+        const wanted = JSON.parse(d.dealers || '[]');
+        document.querySelectorAll('.wd-dealer').forEach(c => { c.checked = wanted.includes(c.value); });
+        const label = document.getElementById('wd-label');
+        label.value = d.dealer_label;
+        label.dataset.edited = '1';
+        document.getElementById('btn-create').innerText = 'Save Changes';
+        document.getElementById('btn-cancel-edit').style.display = 'inline-block';
+        show('Editing "' + d.title + '". Change what you need, then click Save Changes.', true);
+    }
+
+    async function saveDraw() {
         const dealers = [...document.querySelectorAll('.wd-dealer:checked')].map(c => c.value);
         const body = {
-            action: 'create',
+            action: editingId ? 'update' : 'create',
+            id: editingId,
             title: document.getElementById('wd-title').value.trim(),
             scheduled_at: document.getElementById('wd-when').value,
             batch_ids: selectedBatches(),
             dealers: dealers,
             dealer_label: document.getElementById('wd-label').value.trim()
         };
-        if (!confirm('Create this draw for "' + (body.dealer_label || dealers[0] || '') + '"? The draw manager will get one spin at the scheduled time.')) return;
+        const verb = editingId ? 'Save changes to' : 'Create';
+        if (!confirm(verb + ' this draw for "' + (body.dealer_label || dealers[0] || '') + '"? The draw manager will get one spin at the scheduled time.')) return;
         const btn = document.getElementById('btn-create');
         btn.disabled = true;
         try {
             const res = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, body: JSON.stringify(body) });
             const data = await res.json();
             if (data.status === 'success') {
-                show('Draw created with ' + data.eligible_entries + ' eligible entries.', true);
+                show(editingId ? (data.message || 'Draw updated.') : 'Draw created with ' + data.eligible_entries + ' eligible entries.', true);
+                resetForm();
                 loadDraws();
             } else {
                 show(data.message || 'Could not create the draw', false);
@@ -206,6 +248,7 @@ $batches = $pdo->query(
         const data = await res.json();
         if (data.status !== 'success') { show(data.message || 'Could not load draws', false); return; }
 
+        drawsCache = data.draws;
         const body = document.getElementById('draws-body');
         if (!data.draws.length) {
             body.innerHTML = '<tr><td colspan="7" style="color:#777;">No draws yet.</td></tr>';
@@ -214,7 +257,7 @@ $batches = $pdo->query(
                 const winner = d.winner_name ? esc(d.winner_name) + ' <span style="color:#888;">(' + esc(d.winner_town) + ')</span>' : '—';
                 let actions = '';
                 if (d.status === 'completed') actions = '<button class="btn danger" onclick="act(\'reopen\',' + d.id + ',\'Reason for cancelling this result and re-opening the draw?\')">Cancel &amp; Re-open</button>';
-                if (d.status === 'ready') actions = '<button class="btn secondary" onclick="act(\'close\',' + d.id + ',\'Reason for closing this draw?\')">Close</button>';
+                if (d.status === 'ready') actions = '<button class="btn secondary" onclick="startEdit(' + d.id + ')">Edit</button> <button class="btn secondary" onclick="act(\'close\',' + d.id + ',\'Reason for closing this draw?\')">Close</button>';
                 return '<tr><td><strong>' + esc(d.title) + '</strong></td><td>' + esc(d.dealer_label) + '</td><td>' + esc(String(d.scheduled_at).slice(0, 16)) +
                     '</td><td><span class="badge b-' + esc(d.status) + '">' + esc(d.status) + '</span></td><td>' + winner + '</td><td>' + d.redraw_count + '</td><td>' + actions + '</td></tr>';
             }).join('');

@@ -10,13 +10,18 @@ function wd_parse_ids(string $csv): array
  * Entries that can win this draw: not yet a winner, in the chosen batches, nominating one of the
  * chosen dealer spellings, and whose mobile number has not already won.
  */
-function wd_eligible_entries(PDO $pdo, array $batchIds, array $dealers): array
+function wd_eligible_entries(PDO $pdo, array $batchIds, array $dealers, ?string $cutoff = null): array
 {
     if (empty($batchIds) || empty($dealers)) {
         return [];
     }
 
     $params = [];
+    $cutoffSql = '';
+    if ($cutoff !== null) {
+        $cutoffSql = ' AND e.created_at <= :cutoff';
+        $params[':cutoff'] = $cutoff;
+    }
     $batchKeys = [];
     foreach ($batchIds as $i => $id) {
         $batchKeys[] = ":b{$i}";
@@ -32,7 +37,7 @@ function wd_eligible_entries(PDO $pdo, array $batchIds, array $dealers): array
             FROM bonanza_entries e
             WHERE e.batch_id IN (" . implode(', ', $batchKeys) . ")
               AND e.is_winner = 0
-              AND e.dealer IN (" . implode(', ', $dealerKeys) . ")
+              AND e.dealer IN (" . implode(', ', $dealerKeys) . ")" . $cutoffSql . "
               AND NOT EXISTS (
                   SELECT 1 FROM bonanza_entries w
                   WHERE w.is_winner = 1

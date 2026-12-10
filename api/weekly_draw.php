@@ -85,7 +85,7 @@ try {
             respond(409, ['status' => 'error', 'message' => 'Another draw is already open. Close it before creating a new one.']);
         }
 
-        $eligible = wd_eligible_entries($pdo, $batches, $dealers);
+        $eligible = wd_eligible_entries($pdo, $batches, $dealers, $when->format('Y-m-d H:i:00'));
         if (empty($eligible)) {
             $pdo->rollBack();
             respond(409, ['status' => 'error', 'message' => 'No eligible entries for that dealer in the selected batches']);
@@ -103,6 +103,51 @@ try {
         $pdo->commit();
 
         respond(201, ['status' => 'success', 'id' => $id, 'eligible_entries' => count($eligible)]);
+    }
+
+    if ($action === 'update') {
+        $id      = (int) ($body['id'] ?? 0);
+        $title   = trim((string) ($body['title'] ?? ''));
+        $batches = array_values(array_unique(array_filter(array_map('intval', (array) ($body['batch_ids'] ?? [])), fn($i) => $i > 0)));
+        $dealers = array_values(array_unique(array_filter(array_map('trim', array_map('strval', (array) ($body['dealers'] ?? []))), fn($s) => $s !== '')));
+        $label   = trim((string) ($body['dealer_label'] ?? ''));
+        $when    = DateTime::createFromFormat('Y-m-d\TH:i', trim((string) ($body['scheduled_at'] ?? '')));
+
+        if ($id <= 0 || $title === '' || empty($batches) || empty($dealers) || !$when) {
+            respond(400, ['status' => 'error', 'message' => 'Title, start time, at least one batch and at least one dealer are required']);
+        }
+        if ($label === '') {
+            $label = $dealers[0];
+        }
+
+        $pdo->beginTransaction();
+        $cur = $pdo->prepare("SELECT * FROM weekly_draws WHERE id = :id FOR UPDATE");
+        $cur->execute([':id' => $id]);
+        $cur = $cur->fetch();
+        if (!$cur || $cur['status'] !== 'ready') {
+            $pdo->rollBack();
+            respond(409, ['status' => 'error', 'message' => 'Only an open draw that has not been spun can be edited. For a completed draw, use Cancel & Re-open.']);
+        }
+
+        $cutoff   = $when->format('Y-m-d H:i:00');
+        $eligible = wd_eligible_entries($pdo, $batches, $dealers, $cutoff);
+        if (empty($eligible)) {
+            $pdo->rollBack();
+            respond(409, ['status' => 'error', 'message' => 'No eligible entries for that dealer in the selected batches by that time']);
+        }
+
+        $pdo->prepare(
+            "UPDATE weekly_draws SET title = :t, batch_ids = :b, dealer_label = :l, dealers = :d, scheduled_at = :s WHERE id = :id"
+        )->execute([
+            ':t' => $title, ':b' => implode(',', $batches), ':l' => $label,
+            ':d' => json_encode($dealers, JSON_UNESCAPED_UNICODE), ':s' => $cutoff, ':id' => $id,
+        ]);
+        wd_log($pdo, $id, 'edited', $adminId,
+            "before: title={$cur['title']}; dealer={$cur['dealer_label']}; batches={$cur['batch_ids']}; scheduled_at={$cur['scheduled_at']} | "
+            . "after: title={$title}; dealer={$label}; batches=" . implode(',', $batches) . "; scheduled_at={$cutoff}; eligible_entries=" . count($eligible));
+        $pdo->commit();
+
+        respond(200, ['status' => 'success', 'message' => 'Draw updated (' . count($eligible) . ' eligible entries)']);
     }
 
     if ($action === 'reopen') {
