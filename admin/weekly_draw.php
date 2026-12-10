@@ -119,7 +119,7 @@ $batches = $pdo->query(
         </div>
         <div class="hint" style="margin:-4px 0 16px;">
             Tick any combination. Inside one list, any ticked value qualifies; across lists, an entry must match every list you used
-            (for example: district Trincomalee AND dealers A or B). Customers type dealer and city names by hand, so tick every spelling that belongs together.
+            (for example: district Trincomalee AND dealers A or B). Tick nothing to open the draw to ALL entries in the chosen batches. Customers type dealer and city names by hand, so tick every spelling that belongs together.
         </div>
 
         <div class="row">
@@ -280,7 +280,7 @@ $batches = $pdo->query(
             dealer_label: document.getElementById('wd-label').value.trim()
         };
         const verb = editingId ? 'Save changes to' : 'Create';
-        if (!confirm(verb + ' this draw for "' + (body.dealer_label || [...districts, ...cities, ...dealers].join(' / ')) + '"? The draw manager will get one spin at the scheduled time.')) return;
+        if (!confirm(verb + ' this draw for "' + (body.dealer_label || [...districts, ...cities, ...dealers].join(' / ') || 'ALL entries') + '"? The draw manager will get one spin at the scheduled time.')) return;
         const btn = document.getElementById('btn-create');
         btn.disabled = true;
         try {

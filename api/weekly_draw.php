@@ -102,14 +102,15 @@ try {
         $label   = trim((string) ($body['dealer_label'] ?? ''));
         $when    = DateTime::createFromFormat('Y-m-d\TH:i', trim((string) ($body['scheduled_at'] ?? '')));
 
-        if ($title === '' || empty($batches) || !array_filter($filters)) {
-            respond(400, ['status' => 'error', 'message' => 'Title, at least one batch and at least one dealer, district or city are required']);
+        if ($title === '' || empty($batches)) {
+            respond(400, ['status' => 'error', 'message' => 'Title and at least one batch are required']);
         }
         if (!$when) {
             respond(400, ['status' => 'error', 'message' => 'A valid draw date and time is required']);
         }
         if ($label === '') {
-            $label = implode(' / ', array_merge($filters['dealers'], $filters['districts'], $filters['cities']));
+            // No dealer / district / city chosen = an open draw over every entry in the chosen batches.
+            $label = implode(' / ', array_merge($filters['dealers'], $filters['districts'], $filters['cities'])) ?: 'All entries';
         }
 
         $pdo->beginTransaction();
@@ -119,7 +120,7 @@ try {
             respond(409, ['status' => 'error', 'message' => 'Another draw is already open. Close it before creating a new one.']);
         }
 
-        $eligible = wd_eligible_entries($pdo, $batches, $filters, $when->format('Y-m-d H:i:00'));
+        $eligible = wd_eligible_entries($pdo, $batches, $filters, $when->format('Y-m-d H:i:00'), true);
         if (empty($eligible)) {
             $pdo->rollBack();
             respond(409, ['status' => 'error', 'message' => 'No eligible entries match those choices in the selected batches']);
@@ -150,11 +151,12 @@ try {
         $label   = trim((string) ($body['dealer_label'] ?? ''));
         $when    = DateTime::createFromFormat('Y-m-d\TH:i', trim((string) ($body['scheduled_at'] ?? '')));
 
-        if ($id <= 0 || $title === '' || empty($batches) || !array_filter($filters) || !$when) {
-            respond(400, ['status' => 'error', 'message' => 'Title, start time, at least one batch and at least one dealer, district or city are required']);
+        if ($id <= 0 || $title === '' || empty($batches) || !$when) {
+            respond(400, ['status' => 'error', 'message' => 'Title, start time and at least one batch are required']);
         }
         if ($label === '') {
-            $label = implode(' / ', array_merge($filters['dealers'], $filters['districts'], $filters['cities']));
+            // No dealer / district / city chosen = an open draw over every entry in the chosen batches.
+            $label = implode(' / ', array_merge($filters['dealers'], $filters['districts'], $filters['cities'])) ?: 'All entries';
         }
 
         $pdo->beginTransaction();
@@ -167,7 +169,7 @@ try {
         }
 
         $cutoff   = $when->format('Y-m-d H:i:00');
-        $eligible = wd_eligible_entries($pdo, $batches, $filters, $cutoff);
+        $eligible = wd_eligible_entries($pdo, $batches, $filters, $cutoff, true);
         if (empty($eligible)) {
             $pdo->rollBack();
             respond(409, ['status' => 'error', 'message' => 'No eligible entries match those choices in the selected batches by that time']);
