@@ -21,7 +21,7 @@ try {
     if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $rows = $pdo->query(
             "SELECT e.id, e.name, e.phone, e.district, e.town, e.dealer, e.won_at,
-                    e.awarded, e.awarded_at, u.username AS awarded_by_name,
+                    e.awarded, e.awarded_at, e.verification_status, u.username AS awarded_by_name,
                     b.batch_name, wd.title AS draw_title
              FROM bonanza_entries e
              LEFT JOIN draw_batches b ON b.id = e.batch_id

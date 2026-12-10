@@ -21,25 +21,55 @@ function respond(int $code, array $payload): void
 
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     if (($_GET['action'] ?? '') === 'options') {
-        $ids = wd_parse_ids((string) ($_GET['batch_ids'] ?? ''));
+        // Cascading lists: cities are limited to the chosen districts, dealers to the chosen
+        // districts and cities, so the admin only sees choices that exist together.
+        $ids       = wd_parse_ids((string) ($_GET['batch_ids'] ?? ''));
+        $districts = wd_clean_list((string) ($_GET['districts'] ?? '[]'));
+        $cities    = wd_clean_list((string) ($_GET['cities'] ?? '[]'));
         $out = ['dealers' => [], 'districts' => [], 'cities' => []];
+
         if (!empty($ids)) {
-            $keys = [];
             $params = [];
+            $batchKeys = [];
             foreach ($ids as $i => $id) {
-                $keys[] = ":b{$i}";
+                $batchKeys[] = ":b{$i}";
                 $params[":b{$i}"] = $id;
             }
-            $in = implode(', ', $keys);
-            foreach (['dealers' => 'dealer', 'districts' => 'district', 'cities' => 'town'] as $key => $col) {
+            $base = "batch_id IN (" . implode(', ', $batchKeys) . ") AND is_winner = 0";
+
+            $in = static function (string $prefix, array $values, array &$params): string {
+                $keys = [];
+                foreach (array_values($values) as $i => $v) {
+                    $keys[] = ":{$prefix}{$i}";
+                    $params[":{$prefix}{$i}"] = $v;
+                }
+                return implode(', ', $keys);
+            };
+
+            $run = static function (PDO $pdo, string $col, string $where, array $params): array {
                 $stmt = $pdo->prepare(
                     "SELECT {$col} AS value, COUNT(*) AS entries FROM bonanza_entries
-                     WHERE batch_id IN ({$in}) AND is_winner = 0 AND {$col} <> ''
-                     GROUP BY {$col} ORDER BY entries DESC, {$col} ASC"
+                     WHERE {$where} AND {$col} <> '' GROUP BY {$col} ORDER BY entries DESC, {$col} ASC"
                 );
                 $stmt->execute($params);
-                $out[$key] = $stmt->fetchAll();
+                return $stmt->fetchAll();
+            };
+
+            $out['districts'] = $run($pdo, 'district', $base, $params);
+
+            $cityWhere = $base;
+            $cityParams = $params;
+            if (!empty($districts)) {
+                $cityWhere .= ' AND district IN (' . $in('cd', $districts, $cityParams) . ')';
             }
+            $out['cities'] = $run($pdo, 'town', $cityWhere, $cityParams);
+
+            $dealerWhere = $cityWhere;
+            $dealerParams = $cityParams;
+            if (!empty($cities)) {
+                $dealerWhere .= ' AND town IN (' . $in('dc', $cities, $dealerParams) . ')';
+            }
+            $out['dealers'] = $run($pdo, 'dealer', $dealerWhere, $dealerParams);
         }
         respond(200, ['status' => 'success'] + $out);
     }

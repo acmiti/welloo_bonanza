@@ -58,6 +58,23 @@ function handle_disqualify(PDO $pdo, array $body): void
         ':user_id'  => $_SESSION['user_id'] ?? null,
     ]);
 
+    // A winner picked in a weekly dealer draw also leaves that draw "completed". Close it so the
+    // draw manager's screen no longer shows a result that was removed, and clear the awarded mark.
+    // Best effort: the weekly draw / awarded columns only exist once migrations 07 and 09 have run.
+    try {
+        $drawStmt = $pdo->prepare("SELECT id FROM weekly_draws WHERE winner_entry_id = :id AND status = 'completed'");
+        $drawStmt->execute([':id' => $entryId]);
+        foreach ($drawStmt->fetchAll() as $draw) {
+            $pdo->prepare("UPDATE weekly_draws SET status = 'closed' WHERE id = :id")->execute([':id' => $draw['id']]);
+            $pdo->prepare("INSERT INTO draw_events (weekly_draw_id, action, user_id, detail) VALUES (:d, 'winner_removed', :u, :t)")
+                ->execute([':d' => $draw['id'], ':u' => $_SESSION['user_id'] ?? null, ':t' => "reason={$reason}; entry_id={$entryId}"]);
+        }
+    } catch (PDOException $e) { /* weekly draw tables not installed */ }
+    try {
+        $pdo->prepare("UPDATE bonanza_entries SET awarded = 0, awarded_at = NULL, awarded_by = NULL WHERE id = :id")
+            ->execute([':id' => $entryId]);
+    } catch (PDOException $e) { /* awarded columns not installed */ }
+
     respond(200, ['status' => 'success', 'message' => 'Winner disqualified — the slot is now open for re-draw']);
 }
 

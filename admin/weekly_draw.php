@@ -180,25 +180,37 @@ $batches = $pdo->query(
         document.querySelectorAll('#' + boxId + ' label').forEach(l => { l.style.display = l.innerText.toLowerCase().includes(q) ? 'flex' : 'none'; });
     }
 
-    async function loadOptions(keep) {
+    // which: 'all' (batches changed / edit), 'cities' (a district was ticked -> cities + dealers),
+    // 'dealers' (a city was ticked -> dealers only). Lists the admin is still choosing from are not re-drawn.
+    async function loadOptions(keep, which) {
+        which = which || 'all';
         const ids = selectedBatches();
-        const previous = {};
-        LISTS.forEach(l => { previous[l.key] = new Set((keep && keep[l.key]) || checkedValues(l.cls)); });
+        const sel = {};
+        LISTS.forEach(l => { sel[l.key] = (keep && keep[l.key]) || checkedValues(l.cls); });
 
         if (!ids.length) {
             LISTS.forEach(l => { document.getElementById(l.box).innerHTML = '<div class="hint" style="padding:8px 0;">Select batches first.</div>'; });
             syncLabel();
             return;
         }
-        const res = await fetch(API + '?action=options&batch_ids=' + ids.join(','), { headers: { 'Accept': 'application/json' } });
+        const url = API + '?action=options&batch_ids=' + ids.join(',') +
+            '&districts=' + encodeURIComponent(JSON.stringify(sel.districts)) +
+            '&cities=' + encodeURIComponent(JSON.stringify(sel.cities));
+        const res = await fetch(url, { headers: { 'Accept': 'application/json' } });
         const data = await res.json();
-        LISTS.forEach(l => {
+
+        const redraw = which === 'all' ? ['districts', 'cities', 'dealers'] : which === 'cities' ? ['cities', 'dealers'] : ['dealers'];
+        LISTS.filter(l => redraw.includes(l.key)).forEach(l => {
             const rows = data[l.key] || [];
             const box = document.getElementById(l.box);
-            if (!rows.length) { box.innerHTML = '<div class="hint" style="padding:8px 0;">No entries in these batches.</div>'; return; }
+            const search = box.previousElementSibling;
+            const onChange = l.key === 'districts' ? "loadOptions(null,'cities')" : l.key === 'cities' ? "loadOptions(null,'dealers')" : 'syncLabel()';
+            if (!rows.length) { box.innerHTML = '<div class="hint" style="padding:8px 0;">No matching entries.</div>'; return; }
+            const keepSet = new Set(sel[l.key]);
             box.innerHTML = rows.map(r =>
-                '<label><input type="checkbox" class="' + l.cls + '" value="' + esc(r.value) + '"' + (previous[l.key].has(r.value) ? ' checked' : '') + ' onchange="syncLabel()"><span>' + esc(r.value) + '</span><span class="count">' + r.entries + '</span></label>'
+                '<label><input type="checkbox" class="' + l.cls + '" value="' + esc(r.value) + '"' + (keepSet.has(r.value) ? ' checked' : '') + ' onchange="' + onChange + '"><span>' + esc(r.value) + '</span><span class="count">' + r.entries + '</span></label>'
             ).join('');
+            if (search && search.classList.contains('list-search') && search.value) filterList(l.box, search.value);
         });
         syncLabel();
     }

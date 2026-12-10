@@ -25,12 +25,18 @@ function wd_filters_from_row(array $row): array
     ];
 }
 
+/** True when a draw has no dealer / district / city limit — i.e. an "open" draw over all entries. */
+function wd_is_open_draw(array $filters): bool
+{
+    return empty($filters['dealers']) && empty($filters['districts']) && empty($filters['cities']);
+}
+
 /**
  * Entries that can win this draw: not yet a winner, in the chosen batches, matching the chosen
  * filters (values inside one category are OR'd, categories are AND'd; at least one category is
- * required), submitted by the cutoff, and whose mobile number has not already won.
+ * required unless $allowUnfiltered is set for an open draw), submitted by the cutoff, and whose mobile number has not already won.
  */
-function wd_eligible_entries(PDO $pdo, array $batchIds, array $filters, ?string $cutoff = null): array
+function wd_eligible_entries(PDO $pdo, array $batchIds, array $filters, ?string $cutoff = null, bool $allowUnfiltered = false): array
 {
     $columns = ['dealers' => 'dealer', 'districts' => 'district', 'cities' => 'town'];
     $hasFilter = false;
@@ -39,7 +45,7 @@ function wd_eligible_entries(PDO $pdo, array $batchIds, array $filters, ?string 
             $hasFilter = true;
         }
     }
-    if (empty($batchIds) || !$hasFilter) {
+    if (empty($batchIds) || (!$hasFilter && !$allowUnfiltered)) {
         return [];
     }
 

@@ -11,7 +11,7 @@ check_access(['admin', 'draw_manager']);
     <?php require __DIR__ . '/../includes/gtag.php'; ?>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Draw Winners | Welloo Bonanza</title>
+    <title>Winners | Welloo Bonanza</title>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Roboto, sans-serif; }
         body { background: #0F0F0F; color: #FFF; padding: 20px; }
@@ -34,6 +34,10 @@ check_access(['admin', 'draw_manager']);
         tr.done td { opacity: 0.75; }
         .btn { background: #FF6600; color: #000; border: none; padding: 8px 14px; font-weight: bold; border-radius: 6px; font-size: 12px; cursor: pointer; }
         .btn.secondary { background: #262626; color: #DDD; border: 1px solid #444; }
+        .btn.danger { background: #2A1212; color: #FF6B6B; border: 1px solid #FF3333; }
+        .vbadge { display: inline-block; padding: 3px 9px; border-radius: 20px; font-size: 10px; font-weight: 800; text-transform: uppercase; cursor: pointer; border: none; }
+        .vbadge.verified { background: rgba(37,211,102,0.15); color: #25D366; }
+        .vbadge.pending { background: rgba(255,153,0,0.15); color: #FF9900; }
         .msg { display: none; background: rgba(255,51,51,0.1); border: 1px solid #FF3333; color: #FF6B6B; padding: 10px 12px; border-radius: 8px; font-size: 13px; font-weight: 600; margin-bottom: 12px; }
 
         .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.88); display: none; justify-content: center; align-items: flex-start; z-index: 400; padding: 20px; overflow-y: auto; }
@@ -48,7 +52,7 @@ check_access(['admin', 'draw_manager']);
 <body>
 <?php require_once __DIR__ . '/../includes/admin_nav.php'; ?>
 <div class="wrapper">
-    <h1>Draw Winners</h1>
+    <h1>Winners</h1>
     <div class="sub">Contact numbers are for locating and awarding winners. The social media post never includes a contact number.</div>
 
     <div class="msg" id="msg"></div>
@@ -57,12 +61,13 @@ check_access(['admin', 'draw_manager']);
         <input type="text" id="search" placeholder="Search name, phone, town, dealer…" oninput="render()">
         <span class="pill" id="count-pill">—</span>
         <span class="pill" id="awarded-pill">—</span>
+        <a class="btn secondary" id="btn-export" href="/api/export_winners.php" style="display:none; text-decoration:none;">Export CSV</a>
     </div>
 
     <div class="card">
         <table>
             <thead>
-                <tr><th>Awarded</th><th>Winner</th><th>Contact</th><th>Location</th><th>Dealer</th><th>Draw</th><th>Won</th><th></th></tr>
+                <tr><th>Awarded</th><th>Winner</th><th>Contact</th><th>Location</th><th>Dealer</th><th>Draw</th><th>Won</th><th id="th-admin"></th></tr>
             </thead>
             <tbody id="body"><tr><td colspan="8" style="color:#777;">Loading…</td></tr></tbody>
         </table>
@@ -80,6 +85,22 @@ check_access(['admin', 'draw_manager']);
             <button class="btn secondary" onclick="copyCaption()">Copy caption</button>
             <button class="btn secondary" id="btn-share" onclick="sharePost()" style="display:none;">Share…</button>
             <button class="btn secondary" onclick="closePost()" style="margin-left:auto;">Close</button>
+        </div>
+    </div>
+</div>
+
+<div class="modal-overlay" id="removeModal">
+    <div class="modal-box" style="max-width:460px;">
+        <h2>Remove winner</h2>
+        <p style="font-size:13px; color:#AAA; margin-bottom:12px;">Removing <strong id="remove-name"></strong> clears their win and awarded mark and closes the draw they won, so a new one can be run.</p>
+        <label style="color:#AAA; font-size:11px; text-transform:uppercase; font-weight:700;">Reason (required)</label>
+        <textarea id="remove-reason" style="min-height:80px;" placeholder="e.g. Test draw / could not verify the winner"></textarea>
+        <label style="display:flex; gap:8px; align-items:center; font-size:13px; color:#DDD; margin-bottom:14px; cursor:pointer;">
+            <input type="checkbox" id="remove-delete"> Also delete the entry itself (cannot be undone)
+        </label>
+        <div class="row">
+            <button class="btn danger" onclick="confirmRemove()">Remove winner</button>
+            <button class="btn secondary" onclick="document.getElementById('removeModal').classList.remove('open')" style="margin-left:auto;">Cancel</button>
         </div>
     </div>
 </div>
@@ -112,6 +133,7 @@ check_access(['admin', 'draw_manager']);
             if (data.status !== 'success') { showMsg(data.message || 'Could not load winners'); return; }
             winners = data.winners;
             canUnaward = data.can_unaward;
+            document.getElementById('btn-export').style.display = canUnaward ? 'inline-block' : 'none';
             showMsg('');
             render();
         } catch (e) { showMsg('Connection problem — please refresh.'); }
@@ -137,7 +159,10 @@ check_access(['admin', 'draw_manager']);
                 '<td>' + esc(w.dealer) + '</td>' +
                 '<td>' + esc(w.draw_title || w.batch_name || '—') + '</td>' +
                 '<td>' + esc(fmt(w.won_at)) + '</td>' +
-                '<td><button class="btn" onclick="openPost(' + w.id + ')">Create post</button></td></tr>';
+                '<td><div class="row"><button class="btn" onclick="openPost(' + w.id + ')">Create post</button>' +
+                (canUnaward ? '<button class="vbadge ' + esc(w.verification_status) + '" title="Toggle verification" onclick="toggleVerified(' + w.id + ')">' + esc(w.verification_status) + '</button>' +
+                    '<button class="btn danger" onclick="openRemove(' + w.id + ')">Remove</button>' : '') +
+                '</div></td></tr>';
         }).join('');
     }
 
@@ -154,6 +179,47 @@ check_access(['admin', 'draw_manager']);
             if (data.status !== 'success') { showMsg(data.message || 'Could not update'); box.checked = !want; return; }
             showMsg('');
         } catch (e) { showMsg('Connection problem — please try again.'); box.checked = !want; return; }
+        load();
+    }
+
+    /* ---------- admin: verify / remove ---------- */
+
+    let removingId = null;
+
+    async function adminPost(url, body) {
+        const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, body: JSON.stringify(body) });
+        return res.json();
+    }
+
+    async function toggleVerified(id) {
+        const data = await adminPost('/api/winners.php', { action: 'toggle_verification', entry_id: id });
+        if (data.status !== 'success') { showMsg(data.message || 'Could not update verification'); return; }
+        load();
+    }
+
+    function openRemove(id) {
+        const w = winners.find(x => x.id == id);
+        if (!w) return;
+        removingId = id;
+        document.getElementById('remove-name').innerText = w.name;
+        document.getElementById('remove-reason').value = '';
+        document.getElementById('remove-delete').checked = false;
+        document.getElementById('removeModal').classList.add('open');
+    }
+
+    async function confirmRemove() {
+        const reason = document.getElementById('remove-reason').value.trim();
+        if (!reason) { alert('Please enter a reason.'); return; }
+        const del = document.getElementById('remove-delete').checked;
+        if (del && !confirm('This will permanently delete the entry as well. Continue?')) return;
+
+        const data = await adminPost('/api/winners.php', { action: 'disqualify', entry_id: removingId, reason });
+        if (data.status !== 'success') { showMsg(data.message || 'Could not remove the winner'); return; }
+        if (del) {
+            const d = await adminPost('/api/delete_entries.php', { entry_ids: [removingId] });
+            if (d.status !== 'success') showMsg(d.message || 'Winner removed, but the entry could not be deleted');
+        }
+        document.getElementById('removeModal').classList.remove('open');
         load();
     }
 

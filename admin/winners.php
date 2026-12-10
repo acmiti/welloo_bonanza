@@ -3,6 +3,12 @@ require_once __DIR__ . '/../includes/auth.php';
 
 check_access(['admin', 'data_entry']);
 
+// Admins manage winners on the single Winners page; this log stays as the read-only view for data entry.
+if (($_SESSION['role'] ?? '') === 'admin') {
+    header('Location: /admin/draw_winners.php');
+    exit;
+}
+
 // data_entry gets a read-only view; admin may modify winners.
 $canModify = in_array($_SESSION['role'] ?? '', ['admin'], true);
 
