@@ -56,6 +56,20 @@ check_access(['draw_manager']);
         #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(80px); background: #1A1A1A; border: 1px solid #FF6600; border-radius: 8px; padding: 10px 18px; font-size: 13px; opacity: 0; transition: 0.3s ease; z-index: 300; }
         #toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
 
+        /* Presentation (full screen) mode: nothing but the draw — no admin menu, user name or browser bar. */
+        .fs-toggle { position: fixed; top: 12px; right: 14px; z-index: 250; background: #262626; color: #DDD; border: 1px solid #444; border-radius: 8px; padding: 8px 14px; font-size: 13px; font-weight: 700; cursor: pointer; transition: opacity 0.4s; }
+        .fs-toggle:hover { background: #333; }
+        body.presenting { padding: 24px; display: flex; align-items: center; justify-content: center; cursor: default; }
+        body.presenting .admin-nav { display: none; }
+        body.presenting .stage { max-width: 980px; }
+        body.presenting .stage-brand { font-size: clamp(16px, 2.4vh, 26px); margin-bottom: 2vh; }
+        body.presenting .info-bar .dealer { font-size: clamp(20px, 4vh, 40px); }
+        body.presenting .info-bar .title { font-size: clamp(14px, 2.2vh, 22px); }
+        body.presenting .wheel-stage { width: min(68vh, 90vw); }
+        body.presenting .card { padding: 2.4vh 22px; }
+        body.presenting .fs-toggle.idle { opacity: 0; }
+        body.presenting.hide-cursor { cursor: none; }
+
         @media (max-width: 520px) {
             body { padding: 14px; }
             .cd-unit { min-width: 58px; }
@@ -66,6 +80,7 @@ check_access(['draw_manager']);
 </head>
 <body>
 <?php require_once __DIR__ . '/../includes/admin_nav.php'; ?>
+<button class="fs-toggle" id="fs-toggle" type="button">⛶ Full screen</button>
 <div class="stage">
     <div class="stage-brand">Welloo Bonanza — Live Draw</div>
 
@@ -124,6 +139,17 @@ check_access(['draw_manager']);
             <div id="winner-modal-line2"></div>
         </div>
         <button class="btn-done" id="btn-done">Done</button>
+    </div>
+</div>
+
+<div class="modal-overlay" id="confirmModal">
+    <div class="winner-modal-box" style="max-width:440px; padding:28px;">
+        <h2 style="font-size:1.4rem;">Start the draw?</h2>
+        <p style="color:#CCC; margin:10px 0 22px; line-height:1.5;">You only get <strong>ONE</strong> draw and the result is final.</p>
+        <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
+            <button class="btn-wheel" id="confirm-yes" style="font-size:15px; padding:14px 26px;">Start draw</button>
+            <button class="btn-done" id="confirm-no">Not yet</button>
+        </div>
     </div>
 </div>
 
@@ -272,10 +298,63 @@ check_access(['draw_manager']);
         return res.json();
     }
 
+    // In-page confirmation (a browser confirm() would show the site address on a public screen).
     document.getElementById('spin-btn').addEventListener('click', function () {
-        if (!confirm('You only get ONE draw and the result is final. Start the draw now?')) return;
+        document.getElementById('confirmModal').classList.add('open');
+    });
+    document.getElementById('confirm-no').addEventListener('click', function () {
+        document.getElementById('confirmModal').classList.remove('open');
+    });
+    document.getElementById('confirm-yes').addEventListener('click', function () {
+        document.getElementById('confirmModal').classList.remove('open');
         showError('');
         DrawBalls.spin(requestSpin);
+    });
+
+    /* ---------- full screen / presentation mode ---------- */
+    const fsBtn = document.getElementById('fs-toggle');
+    let idleTimer = null;
+
+    function isFull() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+
+    function applyPresenting(on) {
+        document.body.classList.toggle('presenting', on);
+        fsBtn.innerText = on ? '✕ Exit full screen' : '⛶ Full screen';
+        wake();
+    }
+
+    function wake() {
+        // Hide the button and the cursor shortly after the mouse stops, so the screen is clean.
+        fsBtn.classList.remove('idle');
+        document.body.classList.remove('hide-cursor');
+        clearTimeout(idleTimer);
+        if (document.body.classList.contains('presenting')) {
+            idleTimer = setTimeout(function () {
+                fsBtn.classList.add('idle');
+                document.body.classList.add('hide-cursor');
+            }, 2500);
+        }
+    }
+
+    function toggleFull() {
+        if (isFull() || document.body.classList.contains('presenting')) {
+            if (isFull()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+            applyPresenting(false);
+            return;
+        }
+        const el = document.documentElement;
+        const req = el.requestFullscreen || el.webkitRequestFullscreen;
+        // Browsers without the Fullscreen API (iPhone) still get the clean layout.
+        if (req) req.call(el).catch(function () {});
+        applyPresenting(true);
+    }
+
+    fsBtn.addEventListener('click', toggleFull);
+    document.addEventListener('fullscreenchange', function () { if (!isFull()) applyPresenting(false); });
+    document.addEventListener('webkitfullscreenchange', function () { if (!isFull()) applyPresenting(false); });
+    document.addEventListener('mousemove', wake);
+    document.addEventListener('keydown', function (e) {
+        if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey) toggleFull();
     });
 
     document.getElementById('btn-done').addEventListener('click', function () {
