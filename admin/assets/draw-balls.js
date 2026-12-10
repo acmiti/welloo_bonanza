@@ -3,9 +3,14 @@
 // eligible entries (repeated to fill the drum) with tiny, unreadable names; one ball is drawn out.
 (function () {
     const COLORS = ['#FF6600', '#FF9900', '#D64F00', '#B8860B', '#FFB347', '#E8590C'];
-    const MAX_BALLS = 72;
-    const RN = 0.082;                 // ball radius in drum units (drum radius = 1)
-    const GRAV = 7, E_WALL = 0.55, E_BALL = 0.7, SUBSTEPS = 3, VMAX = 7;
+    const MAX_BALLS = 1000;
+    const RN = 0.022;                 // ball radius in drum units (drum radius = 1)
+    const GRAV = 7, E_WALL = 0.55, E_BALL = 0.7, SUBSTEPS = 3, VMAX = 6;
+    const CELL = RN * 2;
+    const GRID = Math.ceil(2 / CELL) + 2;
+    const gridHead = new Int32Array(GRID * GRID);
+    const gridNext = new Int32Array(MAX_BALLS);
+    const sprites = {};               // pre-rendered ball images, one per colour
     const MIX_MS = 12000, PICK_A_MS = 1400, PICK_B_MS = 1700, HOLD_MS = 1300;
     const GATE = { x: 0, y: -0.62 };
 
@@ -109,27 +114,47 @@
             }
         }
 
+        gridHead.fill(-1);
+        for (let i = 0; i < balls.length; i++) {
+            const b = balls[i];
+            if (b === picked) continue;
+            const cx = Math.min(GRID - 1, Math.max(0, Math.floor((b.x + 1) / CELL)));
+            const cy = Math.min(GRID - 1, Math.max(0, Math.floor((b.y + 1) / CELL)));
+            b.cell = cx + cy * GRID;
+            gridNext[i] = gridHead[b.cell];
+            gridHead[b.cell] = i;
+        }
+
         for (let i = 0; i < balls.length; i++) {
             const a = balls[i];
             if (a === picked) continue;
-            for (let j = i + 1; j < balls.length; j++) {
-                const b = balls[j];
-                if (b === picked) continue;
-                const dx = b.x - a.x, dy = b.y - a.y;
-                const min = RN * 2;
-                const d2 = dx * dx + dy * dy;
-                if (d2 >= min * min || d2 === 0) continue;
-                const d = Math.sqrt(d2);
-                const nx = dx / d, ny = dy / d;
-                const push = (min - d) / 2;
-                a.x -= nx * push; a.y -= ny * push;
-                b.x += nx * push; b.y += ny * push;
-                const vn = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
-                if (vn > 0) {
-                    const j2 = (1 + E_BALL) * vn / 2;
-                    a.vx -= j2 * nx; a.vy -= j2 * ny;
-                    b.vx += j2 * nx; b.vy += j2 * ny;
-                    if (vn > 2.5) clack(vn);
+            const acx = a.cell % GRID, acy = (a.cell - acx) / GRID;
+            for (let oy = -1; oy <= 1; oy++) {
+                const cy = acy + oy;
+                if (cy < 0 || cy >= GRID) continue;
+                for (let ox = -1; ox <= 1; ox++) {
+                    const cx = acx + ox;
+                    if (cx < 0 || cx >= GRID) continue;
+                    for (let j = gridHead[cx + cy * GRID]; j !== -1; j = gridNext[j]) {
+                        if (j <= i) continue;
+                        const b = balls[j];
+                        const dx = b.x - a.x, dy = b.y - a.y;
+                        const min = RN * 2;
+                        const d2 = dx * dx + dy * dy;
+                        if (d2 >= min * min || d2 === 0) continue;
+                        const d = Math.sqrt(d2);
+                        const nx = dx / d, ny = dy / d;
+                        const push = (min - d) / 2;
+                        a.x -= nx * push; a.y -= ny * push;
+                        b.x += nx * push; b.y += ny * push;
+                        const vn = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
+                        if (vn > 0) {
+                            const j2 = (1 + E_BALL) * vn / 2;
+                            a.vx -= j2 * nx; a.vy -= j2 * ny;
+                            b.vx += j2 * nx; b.vy += j2 * ny;
+                            if (vn > 2.5) clack(vn);
+                        }
+                    }
                 }
             }
         }
@@ -182,6 +207,23 @@
         let t = text;
         while (t.length > 1 && ctx.measureText(t + '…').width > maxW) t = t.slice(0, -1);
         return t + '…';
+    }
+
+    function getSprite(color) {
+        if (sprites[color]) return sprites[color];
+        const c = document.createElement('canvas');
+        c.width = c.height = 48;
+        const g2 = c.getContext('2d');
+        const g = g2.createRadialGradient(18, 18, 3, 24, 24, 24);
+        g.addColorStop(0, '#FFFFFF');
+        g.addColorStop(0.25, color);
+        g.addColorStop(1, '#3A1600');
+        g2.beginPath();
+        g2.arc(24, 24, 24, 0, Math.PI * 2);
+        g2.fillStyle = g;
+        g2.fill();
+        sprites[color] = c;
+        return c;
     }
 
     function drawBall(b, r, opts) {
@@ -237,7 +279,7 @@
         ctx.fill();
 
         for (const b of balls) {
-            if (b !== picked) drawBall(b, RN);
+            if (b !== picked) ctx.drawImage(getSprite(b.color), b.x - RN, b.y - RN, RN * 2, RN * 2);
         }
 
         // gate marker at the top of the drum
@@ -264,12 +306,12 @@
                 const p = ease(Math.min(1, e / PICK_A_MS));
                 x = pickFrom.x + (GATE.x - pickFrom.x) * p;
                 y = pickFrom.y + (GATE.y - pickFrom.y) * p;
-                r = RN * (1 + 0.35 * p);
+                r = RN + (0.09 - RN) * p;
             } else {
                 const p = mode === 'pickB' ? ease(Math.min(1, e / PICK_B_MS)) : 1;
                 x = GATE.x * (1 - p);
                 y = GATE.y * (1 - p);
-                r = RN * 1.35 + (0.42 - RN * 1.35) * p;
+                r = 0.09 + (0.42 - 0.09) * p;
                 dim = 0.7 * p;
             }
             picked.x = x; picked.y = y;
@@ -343,11 +385,11 @@
         mode = 'idle';
         const source = (pool || []).slice(0, MAX_BALLS);
         if (!source.length) return;
-        const count = Math.min(MAX_BALLS, Math.max(source.length, 60));
+        const count = MAX_BALLS;
         for (let i = 0; i < count; i++) {
             const entry = source[i % source.length];
             const ang = Math.random() * Math.PI * 2;
-            const rad = Math.sqrt(Math.random()) * 0.78;
+            const rad = Math.sqrt(Math.random()) * 0.94;
             balls.push({
                 x: Math.cos(ang) * rad, y: Math.sin(ang) * rad,
                 vx: (Math.random() - 0.5) * 0.5, vy: 0,
@@ -357,7 +399,7 @@
             });
         }
         intensity = 0.16;
-        for (let i = 0; i < 150; i++) step(1 / 180);
+        for (let i = 0; i < 260; i++) step(1 / 180);
         if (hooks.onReady) hooks.onReady(balls.length);
     }
 
