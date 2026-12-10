@@ -6,38 +6,72 @@ function wd_parse_ids(string $csv): array
     return array_values(array_unique(array_filter(array_map('intval', explode(',', $csv)), fn($id) => $id > 0)));
 }
 
-/**
- * Entries that can win this draw: not yet a winner, in the chosen batches, nominating one of the
- * chosen dealer spellings, and whose mobile number has not already won.
- */
-function wd_eligible_entries(PDO $pdo, array $batchIds, array $dealers, ?string $cutoff = null): array
+/** Trimmed, de-duplicated list of non-empty strings from a request value or JSON string. */
+function wd_clean_list($value): array
 {
-    if (empty($batchIds) || empty($dealers)) {
+    if (is_string($value)) {
+        $value = json_decode($value, true) ?: [];
+    }
+    return array_values(array_unique(array_filter(array_map('trim', array_map('strval', (array) $value)), fn($s) => $s !== '')));
+}
+
+/** The dealers / districts / cities a stored draw is limited to. */
+function wd_filters_from_row(array $row): array
+{
+    return [
+        'dealers'   => wd_clean_list($row['dealers'] ?? '[]'),
+        'districts' => wd_clean_list($row['districts'] ?? '[]'),
+        'cities'    => wd_clean_list($row['cities'] ?? '[]'),
+    ];
+}
+
+/**
+ * Entries that can win this draw: not yet a winner, in the chosen batches, matching the chosen
+ * filters (values inside one category are OR'd, categories are AND'd; at least one category is
+ * required), submitted by the cutoff, and whose mobile number has not already won.
+ */
+function wd_eligible_entries(PDO $pdo, array $batchIds, array $filters, ?string $cutoff = null): array
+{
+    $columns = ['dealers' => 'dealer', 'districts' => 'district', 'cities' => 'town'];
+    $hasFilter = false;
+    foreach ($columns as $key => $col) {
+        if (!empty($filters[$key])) {
+            $hasFilter = true;
+        }
+    }
+    if (empty($batchIds) || !$hasFilter) {
         return [];
     }
 
     $params = [];
-    $cutoffSql = '';
-    if ($cutoff !== null) {
-        $cutoffSql = ' AND e.created_at <= :cutoff';
-        $params[':cutoff'] = $cutoff;
-    }
     $batchKeys = [];
     foreach ($batchIds as $i => $id) {
         $batchKeys[] = ":b{$i}";
         $params[":b{$i}"] = $id;
     }
-    $dealerKeys = [];
-    foreach (array_values($dealers) as $i => $dealer) {
-        $dealerKeys[] = ":d{$i}";
-        $params[":d{$i}"] = $dealer;
+
+    $filterSql = '';
+    foreach ($columns as $key => $col) {
+        if (empty($filters[$key])) {
+            continue;
+        }
+        $keys = [];
+        foreach (array_values($filters[$key]) as $i => $val) {
+            $keys[] = ":{$key}{$i}";
+            $params[":{$key}{$i}"] = $val;
+        }
+        $filterSql .= " AND e.{$col} IN (" . implode(', ', $keys) . ")";
+    }
+
+    if ($cutoff !== null) {
+        $filterSql .= ' AND e.created_at <= :cutoff';
+        $params[':cutoff'] = $cutoff;
     }
 
     $sql = "SELECT e.id, e.name, e.district, e.town, e.dealer, e.batch_id, e.multiplier
             FROM bonanza_entries e
             WHERE e.batch_id IN (" . implode(', ', $batchKeys) . ")
-              AND e.is_winner = 0
-              AND e.dealer IN (" . implode(', ', $dealerKeys) . ")" . $cutoffSql . "
+              AND e.is_winner = 0" . $filterSql . "
               AND NOT EXISTS (
                   SELECT 1 FROM bonanza_entries w
                   WHERE w.is_winner = 1
@@ -47,6 +81,11 @@ function wd_eligible_entries(PDO $pdo, array $batchIds, array $dealers, ?string 
     $stmt = $pdo->prepare($sql);
     $stmt->execute($params);
     return $stmt->fetchAll();
+}
+
+function wd_filters_text(array $f): string
+{
+    return 'dealers=[' . implode('|', $f['dealers']) . ']; districts=[' . implode('|', $f['districts']) . ']; cities=[' . implode('|', $f['cities']) . ']';
 }
 
 function wd_pool_hash(array $rows): string

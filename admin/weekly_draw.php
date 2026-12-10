@@ -38,6 +38,8 @@ $batches = $pdo->query(
         .checklist .count { margin-left: auto; color: #888; font-size: 12px; }
         .tools { display: flex; gap: 8px; margin-bottom: 8px; }
         .tools .btn { padding: 5px 12px; font-size: 12px; }
+        .list-search { width: 100%; background: #141414; border: 1px solid #333; color: #FFF; padding: 7px 10px; border-radius: 8px; font-size: 12.5px; margin-bottom: 6px; }
+        .opt { color: #777; font-weight: 600; text-transform: none; }
         .hint { color: #777; font-size: 11.5px; margin-top: 6px; }
         .msg { display: none; padding: 10px 12px; border-radius: 8px; font-size: 13px; font-weight: 600; margin-bottom: 14px; }
         .msg.ok { background: rgba(37,211,102,0.1); border: 1px solid #25D366; color: #25D366; }
@@ -60,8 +62,8 @@ $batches = $pdo->query(
 <div class="wrapper">
     <h1>Weekly Dealer Draw</h1>
     <div class="sub">
-        Choose the batches and the featured dealer, and set the start time. The draw manager then gets a countdown and
-        exactly one spin once the time arrives. The wheel shows only this dealer's eligible entries. Announce the featured
+        Choose the batches, set who the draw is for (any mix of districts, cities and dealers), and set the start time. The draw manager then gets a countdown and
+        exactly one spin once the time arrives. The draw screen uses only the matching entries. Announce who the draw is for
         dealer to entrants in advance and keep it consistent with the Terms.
     </div>
 
@@ -89,7 +91,7 @@ $batches = $pdo->query(
                 <div class="checklist" id="batch-list">
                     <?php foreach ($batches as $b): ?>
                         <label>
-                            <input type="checkbox" class="wd-batch" value="<?= (int) $b['id'] ?>" onchange="loadDealers()">
+                            <input type="checkbox" class="wd-batch" value="<?= (int) $b['id'] ?>" onchange="loadOptions()">
                             <span><?= htmlspecialchars($b['batch_name']) ?> <span style="color:#888;">(<?= htmlspecialchars($b['status']) ?>)</span></span>
                             <span class="count"><?= (int) $b['eligible'] ?> entries</span>
                         </label>
@@ -97,16 +99,33 @@ $batches = $pdo->query(
                 </div>
             </div>
             <div>
-                <label class="lbl">2. Featured dealer</label>
-                <div class="checklist" id="dealer-list"><div class="hint" style="padding:8px 0;">Select batches first.</div></div>
-                <div class="hint">Customers type their dealer by hand, so the same shop may appear with different spellings. Tick every spelling that belongs to it.</div>
+                <label class="lbl">2. Districts <span class="opt">(optional)</span></label>
+                <input type="text" class="list-search" placeholder="Search districts…" oninput="filterList('district-list', this.value)">
+                <div class="checklist" id="district-list"><div class="hint" style="padding:8px 0;">Select batches first.</div></div>
             </div>
         </div>
 
         <div class="row">
             <div>
-                <label class="lbl" for="wd-label">Dealer name shown on the draw screen</label>
-                <input type="text" id="wd-label" placeholder="Filled from your first ticked dealer">
+                <label class="lbl">3. Cities / towns <span class="opt">(optional)</span></label>
+                <input type="text" class="list-search" placeholder="Search cities…" oninput="filterList('city-list', this.value)">
+                <div class="checklist" id="city-list"><div class="hint" style="padding:8px 0;">Select batches first.</div></div>
+            </div>
+            <div>
+                <label class="lbl">4. Dealers <span class="opt">(optional)</span></label>
+                <input type="text" class="list-search" placeholder="Search dealers…" oninput="filterList('dealer-list', this.value)">
+                <div class="checklist" id="dealer-list"><div class="hint" style="padding:8px 0;">Select batches first.</div></div>
+            </div>
+        </div>
+        <div class="hint" style="margin:-4px 0 16px;">
+            Tick any combination. Inside one list, any ticked value qualifies; across lists, an entry must match every list you used
+            (for example: district Trincomalee AND dealers A or B). Customers type dealer and city names by hand, so tick every spelling that belongs together.
+        </div>
+
+        <div class="row">
+            <div>
+                <label class="lbl" for="wd-label">Name shown on the draw screen (editable)</label>
+                <input type="text" id="wd-label" placeholder="e.g. Kinniya &amp; Muttur Dealers — you can type anything">
             </div>
             <div style="display:flex; align-items:flex-end; gap:8px;">
                 <button class="btn" id="btn-create" onclick="saveDraw()">Create Draw</button>
@@ -118,7 +137,7 @@ $batches = $pdo->query(
     <h2>Draws</h2>
     <div class="card scroll">
         <table>
-            <thead><tr><th>Title</th><th>Dealer</th><th>Starts</th><th>Status</th><th>Winner</th><th>Re-draws</th><th></th></tr></thead>
+            <thead><tr><th>Title</th><th>Featured</th><th>Starts</th><th>Status</th><th>Winner</th><th>Re-draws</th><th></th></tr></thead>
             <tbody id="draws-body"><tr><td colspan="7" style="color:#777;">Loading…</td></tr></tbody>
         </table>
     </div>
@@ -145,25 +164,49 @@ $batches = $pdo->query(
 
     function setAllBatches(on) {
         document.querySelectorAll('.wd-batch').forEach(c => { c.checked = on; });
-        loadDealers();
+        loadOptions();
     }
 
-    async function loadDealers() {
+    const LISTS = [
+        { key: 'districts', box: 'district-list', cls: 'wd-district' },
+        { key: 'cities',    box: 'city-list',     cls: 'wd-city' },
+        { key: 'dealers',   box: 'dealer-list',   cls: 'wd-dealer' }
+    ];
+
+    function checkedValues(cls) { return [...document.querySelectorAll('.' + cls + ':checked')].map(c => c.value); }
+
+    function filterList(boxId, text) {
+        const q = text.trim().toLowerCase();
+        document.querySelectorAll('#' + boxId + ' label').forEach(l => { l.style.display = l.innerText.toLowerCase().includes(q) ? 'flex' : 'none'; });
+    }
+
+    async function loadOptions(keep) {
         const ids = selectedBatches();
-        const box = document.getElementById('dealer-list');
-        if (!ids.length) { box.innerHTML = '<div class="hint" style="padding:8px 0;">Select batches first.</div>'; return; }
-        const res = await fetch(API + '?action=dealers&batch_ids=' + ids.join(','), { headers: { 'Accept': 'application/json' } });
+        const previous = {};
+        LISTS.forEach(l => { previous[l.key] = new Set((keep && keep[l.key]) || checkedValues(l.cls)); });
+
+        if (!ids.length) {
+            LISTS.forEach(l => { document.getElementById(l.box).innerHTML = '<div class="hint" style="padding:8px 0;">Select batches first.</div>'; });
+            syncLabel();
+            return;
+        }
+        const res = await fetch(API + '?action=options&batch_ids=' + ids.join(','), { headers: { 'Accept': 'application/json' } });
         const data = await res.json();
-        if (!data.dealers || !data.dealers.length) { box.innerHTML = '<div class="hint" style="padding:8px 0;">No eligible entries in these batches.</div>'; return; }
-        box.innerHTML = data.dealers.map(d =>
-            '<label><input type="checkbox" class="wd-dealer" value="' + esc(d.dealer) + '" onchange="syncLabel()"><span>' + esc(d.dealer) + '</span><span class="count">' + d.entries + '</span></label>'
-        ).join('');
+        LISTS.forEach(l => {
+            const rows = data[l.key] || [];
+            const box = document.getElementById(l.box);
+            if (!rows.length) { box.innerHTML = '<div class="hint" style="padding:8px 0;">No entries in these batches.</div>'; return; }
+            box.innerHTML = rows.map(r =>
+                '<label><input type="checkbox" class="' + l.cls + '" value="' + esc(r.value) + '"' + (previous[l.key].has(r.value) ? ' checked' : '') + ' onchange="syncLabel()"><span>' + esc(r.value) + '</span><span class="count">' + r.entries + '</span></label>'
+            ).join('');
+        });
+        syncLabel();
     }
 
     function syncLabel() {
         const labelEl = document.getElementById('wd-label');
-        const first = document.querySelector('.wd-dealer:checked');
-        if (!labelEl.dataset.edited) labelEl.value = first ? first.value : '';
+        if (labelEl.dataset.edited) return;
+        labelEl.value = [...checkedValues('wd-district'), ...checkedValues('wd-city'), ...checkedValues('wd-dealer')].join(' / ');
     }
     document.getElementById('wd-label').addEventListener('input', function () { this.dataset.edited = '1'; });
 
@@ -178,7 +221,8 @@ $batches = $pdo->query(
         label.value = '';
         delete label.dataset.edited;
         document.querySelectorAll('.wd-batch').forEach(c => { c.checked = false; });
-        document.getElementById('dealer-list').innerHTML = '<div class="hint" style="padding:8px 0;">Select batches first.</div>';
+        LISTS.forEach(l => { document.getElementById(l.box).innerHTML = '<div class="hint" style="padding:8px 0;">Select batches first.</div>'; });
+        document.querySelectorAll('.list-search').forEach(i => { i.value = ''; });
         document.getElementById('btn-create').innerText = 'Create Draw';
         document.getElementById('btn-cancel-edit').style.display = 'none';
     }
@@ -194,19 +238,24 @@ $batches = $pdo->query(
         document.getElementById('wd-when').value = String(d.scheduled_at).replace(' ', 'T').slice(0, 16);
         const batchIds = String(d.batch_ids).split(',').map(s => s.trim());
         document.querySelectorAll('.wd-batch').forEach(c => { c.checked = batchIds.includes(c.value); });
-        await loadDealers();
-        const wanted = JSON.parse(d.dealers || '[]');
-        document.querySelectorAll('.wd-dealer').forEach(c => { c.checked = wanted.includes(c.value); });
         const label = document.getElementById('wd-label');
         label.value = d.dealer_label;
         label.dataset.edited = '1';
+        await loadOptions({
+            districts: JSON.parse(d.districts || '[]'),
+            cities: JSON.parse(d.cities || '[]'),
+            dealers: JSON.parse(d.dealers || '[]')
+        });
+        label.value = d.dealer_label;
         document.getElementById('btn-create').innerText = 'Save Changes';
         document.getElementById('btn-cancel-edit').style.display = 'inline-block';
         show('Editing "' + d.title + '". Change what you need, then click Save Changes.', true);
     }
 
     async function saveDraw() {
-        const dealers = [...document.querySelectorAll('.wd-dealer:checked')].map(c => c.value);
+        const dealers = checkedValues('wd-dealer');
+        const districts = checkedValues('wd-district');
+        const cities = checkedValues('wd-city');
         const body = {
             action: editingId ? 'update' : 'create',
             id: editingId,
@@ -214,10 +263,12 @@ $batches = $pdo->query(
             scheduled_at: document.getElementById('wd-when').value,
             batch_ids: selectedBatches(),
             dealers: dealers,
+            districts: districts,
+            cities: cities,
             dealer_label: document.getElementById('wd-label').value.trim()
         };
         const verb = editingId ? 'Save changes to' : 'Create';
-        if (!confirm(verb + ' this draw for "' + (body.dealer_label || dealers[0] || '') + '"? The draw manager will get one spin at the scheduled time.')) return;
+        if (!confirm(verb + ' this draw for "' + (body.dealer_label || [...districts, ...cities, ...dealers].join(' / ')) + '"? The draw manager will get one spin at the scheduled time.')) return;
         const btn = document.getElementById('btn-create');
         btn.disabled = true;
         try {

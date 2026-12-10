@@ -9,11 +9,13 @@ $__admin_nav_items = [
         ['label' => 'Draw Manager',    'href' => '/admin/draw.php',      'match' => 'draw.php'],
         ['label' => 'Weekly Draw',     'href' => '/admin/weekly_draw.php', 'match' => 'weekly_draw.php'],
         ['label' => 'Winner Logs',     'href' => '/admin/winners.php',   'match' => 'winners.php'],
+        ['label' => 'Award & Posts',   'href' => '/admin/draw_winners.php', 'match' => 'draw_winners.php'],
         ['label' => 'All Entries',     'href' => '/admin/entries.php',   'match' => 'entries.php'],
         ['label' => 'User Management', 'href' => '/admin/users.php',     'match' => 'users.php'],
     ],
     'draw_manager' => [
         ['label' => 'Live Draw', 'href' => '/admin/operator_draw.php', 'match' => 'operator_draw.php'],
+        ['label' => 'Winners',   'href' => '/admin/draw_winners.php',  'match' => 'draw_winners.php'],
     ],
     'data_entry' => [
         ['label' => 'All Entries',  'href' => '/admin/entries.php', 'match' => 'entries.php'],
