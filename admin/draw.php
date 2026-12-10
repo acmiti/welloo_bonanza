@@ -156,6 +156,10 @@ $batches = $stmt->fetchAll();
     <?php if (empty($batches)): ?>
         <div class="placeholder">No batches are ready for a draw yet. A batch becomes eligible once it's locked/completed, or has entries waiting to be drawn.</div>
     <?php else: ?>
+        <div style="display:flex; gap:8px; margin-bottom:10px;">
+            <button type="button" class="btn" style="padding:6px 14px; font-size:12px;" onclick="setAllBatches(true)">Select All</button>
+            <button type="button" class="btn" style="padding:6px 14px; font-size:12px; background:#262626; color:#DDD; border:1px solid #444;" onclick="setAllBatches(false)">Clear All</button>
+        </div>
         <div style="overflow-x:auto;">
         <table>
             <thead>
@@ -348,6 +352,11 @@ $batches = $stmt->fetchAll();
         }
     }
     updateSelectionSummary();
+
+    function setAllBatches(checked) {
+        document.querySelectorAll('.batch-check').forEach(c => { c.checked = checked; });
+        updateSelectionSummary();
+    }
 
     function selectedBatchIds() {
         return [...document.querySelectorAll('.batch-check:checked')].map(c => c.dataset.id);
