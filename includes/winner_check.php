@@ -18,6 +18,41 @@ function is_existing_winner(PDO $pdo, string $phone): bool
     return (bool) $stmt->fetchColumn();
 }
 
+// True if this number already has an entry in the given weekly batch.
+function has_entry_in_batch(PDO $pdo, string $phone, int $batchId): bool
+{
+    $digits = preg_replace('/\D+/', '', $phone);
+    $stmt = $pdo->prepare(
+        "SELECT 1 FROM bonanza_entries
+         WHERE batch_id = :b AND RIGHT(REPLACE(phone, ' ', ''), 9) = :last9
+         LIMIT 1"
+    );
+    $stmt->execute([':b' => $batchId, ':last9' => substr($digits, -9)]);
+    return (bool) $stmt->fetchColumn();
+}
+
+function duplicate_block_messages(string $language): array
+{
+    switch (strtoupper($language)) {
+        case 'TA':
+            return [
+                'title' => 'நீங்கள் ஏற்கனவே பதிவு செய்துவிட்டீர்கள்!',
+                'body'  => 'இந்த வார குலுக்கலுக்கு இந்த எண் ஏற்கனவே பதிவு செய்யப்பட்டுள்ளது. ஒரு வாரத்திற்கு ஒரு பதிவு மட்டுமே அனுமதிக்கப்படும். அடுத்த வாரம் மீண்டும் முயற்சி செய்யுங்கள்.',
+            ];
+        case 'EN':
+            return [
+                'title' => "You're already registered!",
+                'body'  => 'This number is already entered in this week\'s draw. Only one entry per number is allowed each week. Please try again next week.',
+            ];
+        case 'SI':
+        default:
+            return [
+                'title' => 'ඔබ දැනටමත් ලියාපදිංචි වී ඇත!',
+                'body'  => 'මෙම අංකය මෙම සතියේ දිනුම් ඇදීමට දැනටමත් ඇතුළත් කර ඇත. සතියකට අංකයකට ඇතුළත් කිරීමක් පමණක් අවසර ඇත. කරුණාකර ඊළඟ සතියේ නැවත උත්සාහ කරන්න.',
+            ];
+    }
+}
+
 function winner_block_messages(string $language): array
 {
     switch (strtoupper($language)) {

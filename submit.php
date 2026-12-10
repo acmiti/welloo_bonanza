@@ -131,6 +131,20 @@ if (empty($name) || empty($phone) || empty($district) || empty($town) || empty($
 
 require_once __DIR__ . '/includes/winner_check.php';
 
+function render_duplicate_page(string $language): void
+{
+    $m       = duplicate_block_messages($language);
+    $backAttr = htmlspecialchars('index.html?lang=' . strtolower($language), ENT_QUOTES, 'UTF-8');
+    $back    = winner_block_messages($language)['back_btn'];
+
+    render_page(
+        $m['title'],
+        '<h1>' . htmlspecialchars($m['title'], ENT_QUOTES, 'UTF-8') . '</h1>'
+        . '<p>' . htmlspecialchars($m['body'], ENT_QUOTES, 'UTF-8') . '</p>'
+        . '<a class="btn secondary" href="' . $backAttr . '">' . htmlspecialchars($back, ENT_QUOTES, 'UTF-8') . '</a>'
+    );
+}
+
 if (is_existing_winner($pdo, $phone)) {
     $m        = winner_block_messages($language);
     $scheme   = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
@@ -211,6 +225,11 @@ try {
 
     $batch = resolve_active_batch($pdo);
 
+    if (has_entry_in_batch($pdo, $phone, (int) $batch['id'])) {
+        $pdo->commit();
+        render_duplicate_page($language);
+    }
+
     $stmt = $pdo->prepare(
         "INSERT INTO bonanza_entries (name, phone, district, town, dealer, language, batch_id)
          VALUES (:name, :phone, :district, :town, :dealer, :language, :batch_id)"
@@ -257,6 +276,9 @@ BODY,
 } catch (PDOException $e) {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
+    }
+    if (($e->errorInfo[1] ?? 0) === 1062) {
+        render_duplicate_page($language);
     }
     render_page(
         'Something went wrong',
