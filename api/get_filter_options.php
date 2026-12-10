@@ -4,7 +4,7 @@ header('Content-Type: application/json');
 
 require_once __DIR__ . '/../includes/auth.php';
 
-check_access(['admin', 'draw_manager', 'data_entry']);
+check_access(['admin', 'data_entry']);
 
 $district = trim($_GET['district'] ?? '');
 $town     = trim($_GET['town'] ?? '');

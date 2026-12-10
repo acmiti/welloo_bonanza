@@ -1,7 +1,7 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
 
-check_access(['admin', 'draw_manager']);
+check_access(['admin']);
 
 $isAdmin = ($_SESSION['role'] ?? '') === 'admin';
 

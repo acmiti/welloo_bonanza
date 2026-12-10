@@ -4,7 +4,7 @@ header('Content-Type: application/json');
 
 require_once __DIR__ . '/../includes/auth.php';
 
-check_access(['admin', 'draw_manager', 'data_entry']);
+check_access(['admin', 'data_entry']);
 
 $batchId  = (int) ($_GET['batch_id'] ?? 0);
 $search   = trim($_GET['search'] ?? '');

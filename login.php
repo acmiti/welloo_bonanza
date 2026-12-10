@@ -6,7 +6,7 @@ if (!empty($_SESSION['user_id'])) {
     $landing_pages = [
         'admin'        => '/admin/dashboard.php',
         'data_entry'   => '/admin/entries.php',
-        'draw_manager' => '/admin/draw.php',
+        'draw_manager' => '/admin/operator_draw.php',
     ];
     header('Location: ' . ($landing_pages[$_SESSION['role']] ?? '/login.php'));
     exit;

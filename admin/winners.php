@@ -1,10 +1,10 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
 
-check_access(['admin', 'draw_manager', 'data_entry']);
+check_access(['admin', 'data_entry']);
 
-// data_entry gets a read-only view; admin and draw_manager may modify winners.
-$canModify = in_array($_SESSION['role'] ?? '', ['admin', 'draw_manager'], true);
+// data_entry gets a read-only view; admin may modify winners.
+$canModify = in_array($_SESSION['role'] ?? '', ['admin'], true);
 
 $loadError = null;
 $batches = [];

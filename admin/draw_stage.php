@@ -3,7 +3,7 @@
 // Meant to be popped out from admin/draw.php and shared on-screen for a live draw broadcast.
 require_once __DIR__ . '/../includes/auth.php';
 
-check_access(['admin', 'draw_manager']);
+check_access(['admin']);
 
 $batchIds = array_values(array_filter(array_map('intval', explode(',', (string) ($_GET['batch_ids'] ?? ''))), fn($id) => $id > 0));
 $targetDistrict = trim((string) ($_GET['target_district'] ?? ''));

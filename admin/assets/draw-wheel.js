@@ -19,6 +19,11 @@
     let hubLocked = false;    // true once the wheel stops on the winner
     let hubGlow = 0;          // 0..1 pulse intensity for the winner-lock highlight
 
+    // Optional per-page overrides (window.DrawWheelConfig): poolLoader, spinRequest,
+    // onSpinRejected, hideHub. Pages that don't define it keep the original behaviour.
+    function cfg() { return window.DrawWheelConfig || {}; }
+    let idleTimer = null;
+
     /* ---------- utils ---------- */
 
     function escapeHtml(str) {
@@ -114,7 +119,11 @@
             hubIndex = sliceIndexAtPointer(pool.length, rotation);
             hubEntry = pool[hubIndex] || null;
         }
-        drawHub(ctx, cx, cy, radius, pool, hubIndex);
+        if (cfg().hideHub && !hubLocked) {
+            drawHubLoading(ctx, cx, cy, radius);
+        } else {
+            drawHub(ctx, cx, cy, radius, pool, hubIndex);
+        }
 
         // Fixed pointer at top, pointing down — scales with the canvas
         const k = size / 340;
@@ -219,6 +228,45 @@
         const loc = [entry.town, entry.district].filter(Boolean).join(' — ');
         ctx.fillText(fitText(ctx, loc, maxW), cx, y + (isCenter ? 9 : 7) * s);
 
+        ctx.restore();
+    }
+
+    // Name-free hub shown until the wheel locks onto the winner (operator draw mode).
+    function drawHubLoading(ctx, cx, cy, radius) {
+        const s = radius / 164;
+        const boxW = radius * 1.34;
+        const boxH = radius * 0.9;
+        const now = performance.now();
+
+        ctx.save();
+        roundRectPath(ctx, cx - boxW / 2, cy - boxH / 2, boxW, boxH, 12 * s);
+        ctx.fillStyle = 'rgba(8,8,8,0.9)';
+        ctx.fill();
+        ctx.lineWidth = 2 * s;
+        ctx.strokeStyle = '#FF6600';
+        ctx.stroke();
+
+        const spinnerR = 20 * s;
+        const angle = (now / 700) * Math.PI * 2;
+        ctx.lineCap = 'round';
+        ctx.lineWidth = 5 * s;
+        ctx.strokeStyle = 'rgba(255,153,0,0.18)';
+        ctx.beginPath();
+        ctx.arc(cx, cy - 6 * s, spinnerR, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = '#FF9900';
+        ctx.beginPath();
+        ctx.arc(cx, cy - 6 * s, spinnerR, angle, angle + Math.PI * 0.55);
+        ctx.stroke();
+
+        for (let i = 0; i < 3; i++) {
+            const phase = (now / 450 - i * 0.35) % 3;
+            const a = 0.25 + 0.75 * Math.max(0, 1 - Math.abs(phase - 0.5) * 1.6);
+            ctx.fillStyle = 'rgba(255,153,0,' + a.toFixed(3) + ')';
+            ctx.beginPath();
+            ctx.arc(cx + (i - 1) * 14 * s, cy + 32 * s, 3.6 * s, 0, Math.PI * 2);
+            ctx.fill();
+        }
         ctx.restore();
     }
 
@@ -369,12 +417,17 @@
     async function loadPool(ids, filters) {
         batchIds = ids;
         currentFilters = filters && typeof filters === 'object' ? filters : {};
-        const res = await fetch('/api/get_draw_pool.php', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-            body: JSON.stringify(Object.assign({ batch_ids: batchIds }, currentFilters))
-        });
-        const data = await res.json();
+        let data;
+        if (cfg().poolLoader) {
+            data = await cfg().poolLoader();
+        } else {
+            const res = await fetch('/api/get_draw_pool.php', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                body: JSON.stringify(Object.assign({ batch_ids: batchIds }, currentFilters))
+            });
+            data = await res.json();
+        }
 
         if (data.status !== 'success') {
             showToast(data.message || 'Failed to load draw pool');
@@ -391,6 +444,11 @@
         hubEntry = currentPool[hubIndex] || null;
         resizeCanvas();
         drawWheel(currentPool, wheelRotation);
+        if (cfg().hideHub && !idleTimer) {
+            idleTimer = setInterval(() => {
+                if (!spinning && !hubLocked) drawWheel(currentPool, wheelRotation);
+            }, 50);
+        }
         window.DrawWheel.onPoolLoaded(currentPool);
     }
 
@@ -406,18 +464,43 @@
 
         let winner = null;
         let winningIndex = -1;
-        try {
-            const res = await fetch('/api/get_draw_winner.php', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-                body: JSON.stringify(Object.assign({ batch_ids: batchIds, criteria: getCriteria() }, currentFilters))
-            });
-            const data = await res.json();
-            if (data.status === 'success' && data.winner) {
-                winningIndex = currentPool.findIndex(e => e.id === data.winner.id);
-                if (winningIndex !== -1) winner = currentPool[winningIndex];
+
+        if (cfg().spinRequest) {
+            // Single-chance draw: the server decides and records the winner. A failed or
+            // rejected request must never fall back to a locally picked winner.
+            try {
+                const data = await cfg().spinRequest();
+                if (data && data.status === 'success' && data.winner) {
+                    const matches = [];
+                    currentPool.forEach((e, i) => { if (e.id === data.winner.id) matches.push(i); });
+                    if (matches.length) {
+                        winningIndex = matches[Math.floor(Math.random() * matches.length)];
+                        winner = Object.assign({}, currentPool[winningIndex], data.winner);
+                    }
+                } else if (cfg().onSpinRejected) {
+                    cfg().onSpinRejected((data && data.message) || 'The draw could not be started');
+                }
+            } catch (e) {
+                if (cfg().onSpinRejected) cfg().onSpinRejected('Connection problem — please check with the admin before trying again');
             }
-        } catch (e) { /* fall through to local fallback below */ }
+            if (!winner) {
+                spinning = false;
+                return;
+            }
+        } else {
+            try {
+                const res = await fetch('/api/get_draw_winner.php', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                    body: JSON.stringify(Object.assign({ batch_ids: batchIds, criteria: getCriteria() }, currentFilters))
+                });
+                const data = await res.json();
+                if (data.status === 'success' && data.winner) {
+                    winningIndex = currentPool.findIndex(e => e.id === data.winner.id);
+                    if (winningIndex !== -1) winner = currentPool[winningIndex];
+                }
+            } catch (e) { /* fall through to local fallback below */ }
+        }
 
         if (!winner) {
             // Fallback keeps the show going even if the target-selection call fails.
